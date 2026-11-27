@@ -7,7 +7,7 @@ class ConversationSerializer(serializers.ModelSerializer):
         fields = ['id', 'participants', 'created_at']
 
 class MessageSerializer(serializers.ModelSerializer):
-    content = serializers.CharField(ax_length = 2000, trim_whitespace = True)
+    content = serializers.CharField(max_length = 2000, trim_whitespace = True)
 
     class Meta:
         model = Message
