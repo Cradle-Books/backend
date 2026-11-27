@@ -16,7 +16,7 @@ Import the models:
 
 ```python
 from django.contrib.auth import get_user_model
-from Azaniah.chat.models import Conversation, Message
+from Azaniah.chatapp.models import Conversation, Message
 
 User = get_user_model()
 ```

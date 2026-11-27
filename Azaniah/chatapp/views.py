@@ -1,10 +1,56 @@
 from django.shortcuts import render
 from rest_framework.views import APIView
+from .models import Conversation, Message
+from .serializers import ConversationSerializer, MessageSerializer
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from rest_framework_simplejwt.authentication import JWTAuthentication
 
 # Create your views here.
+class ConversationsView(APIView):
+    authentication_classes = [JWTAuthentication]
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        conversation = request.user.conversations.all().order_by("created_at") #works because of the related name of the model
+        serializer = ConversationSerializer(conversation, many = True)
+        return Response(serializer.data)
+
+class CreateConversationView(APIView):
+    authentication_classes = [JWTAuthentication]
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        participants = request.data.get("participants", []) #request for the participants that would make up the chat room
+        if not participants:
+            return Response({"error": "Participants are required."}, status=400)
+
+        conversation = Conversation.objects.create()
+        conversation.participants.set(participants)
+        conversation.save()
+
+        serializer = ConversationSerializer(conversation)
+        return Response(serializer.data, status=201)
+    
+class ConversationDetailView(APIView):
+    authentication_classes = [JWTAuthentication]
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        conversation = Conversation.objects.filter(
+            id = conversation_id,
+            participants = request.user,
+        ).first()
+
+        if conversation is None:
+            return Response({"error": "Conversation not found"}, status = 404)
+
+        messages = conversation.messages.all().order_by("created_at")
+
+        serializer = MessageSerializer(messages, many = True)
+        return Response(serializer.data, status = 200)
+
+
 class CurrentChatUserView(APIView):
     authentication_classes = [JWTAuthentication] #validates the access token of the user and identifies them
     permission_classes = [IsAuthenticated] #only an authenticated user can be granted access(prevents unauthenticated requests)
