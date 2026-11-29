@@ -185,3 +185,11 @@ CSRF_TRUSTED_ORIGINS = [
 ]
 
 ASGI_APPLICATION = "Azaniah.asgi.application"
+
+# Suitable for local, single-process development only. Configure Redis with
+# channels_redis before running chat across multiple workers or instances.
+CHANNEL_LAYERS = {
+    "default": {
+        "BACKEND": "channels.layers.InMemoryChannelLayer",
+    },
+}

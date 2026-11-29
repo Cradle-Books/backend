@@ -965,6 +965,28 @@ These checks operate after JSON decoding. Malformed JSON text is a separate erro
 
 Completed: models and database practice, Channels/Daphne setup, WebSocket routing, a successful text echo, and a successful JSON echo on port 8001.
 
-In progress: implementing and practicing decoded-message validation. Confirm the valid and invalid cases before moving on.
+The chat implementation now has these additional pieces:
 
-Next: authenticated private chat. We will identify the connected Django user, check conversation membership, and then save and deliver messages. We will continue in small steps with each line explained.
+- `POST /api/chat/websocket-ticket/` issues a 60-second, single-use ticket to an authenticated user. Only a SHA-256 hash is stored.
+- `ws/chat/<conversation_id>/` consumes the ticket during the WebSocket handshake and checks conversation membership before accepting.
+- A `chat.message` event validates its text, saves the message, and broadcasts the saved record to the conversation group. The sender is determined from the ticket-authenticated user, not from client JSON.
+- `frontend_1/lib/chat.ts` contains `connectToChatConversation(conversationId)` to request a ticket and open the correct `ws:` or `wss:` URL.
+
+To try it from the frontend, call the helper after login, attach `onmessage`, then send a message once the socket opens:
+
+```typescript
+import { connectToChatConversation } from "@/lib/chat";
+
+const socket = await connectToChatConversation(conversationId);
+socket.onmessage = (event) => console.log(JSON.parse(event.data));
+socket.onopen = () => {
+    socket.send(JSON.stringify({
+        type: "chat.message",
+        content: "Hello!",
+    }));
+};
+```
+
+In this project the helper is exported from `lib/chat.ts`; import it where the chat UI is implemented. Both participants need to connect to the same conversation to receive the broadcast.
+
+The configured in-memory channel layer is for local, single-process development only. It does not deliver messages between separate server processes. Before using multiple workers or production instances, configure Redis with `channels_redis`.
