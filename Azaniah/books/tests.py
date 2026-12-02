@@ -62,6 +62,50 @@ class SearchBookCacheTests(TestCase):
         self.assertEqual(result["results"][0]["id"], book.id)
         mock_get.assert_not_called()
 
+    @patch("Azaniah.books.services.search_books.requests.get")
+    def test_external_search_queries_books_by_title_and_author(self, mock_get):
+        response = Mock()
+        response.json.return_value = {"docs": []}
+        mock_get.return_value = response
+
+        search_books("Ursula Le Guin", page=1, page_size=12)
+
+        self.assertEqual(mock_get.call_count, 2)
+        self.assertTrue(all(call.args[0] == "https://openlibrary.org/search.json" for call in mock_get.call_args_list))
+        title_params = mock_get.call_args_list[0].kwargs["params"]
+        author_params = mock_get.call_args_list[1].kwargs["params"]
+        self.assertEqual(title_params["title"], "Ursula Le Guin")
+        self.assertNotIn("author", title_params)
+        self.assertEqual(author_params["author"], "Ursula Le Guin")
+        self.assertNotIn("title", author_params)
+
+    @patch("Azaniah.books.services.search_books.requests.get")
+    def test_subject_search_uses_open_library_subject_endpoint(self, mock_get):
+        response = Mock()
+        response.json.return_value = {
+            "works": [
+                {
+                    "key": "/works/OL123W",
+                    "title": "The Hobbit",
+                    "authors": [{"name": "J. R. R. Tolkien"}],
+                    "cover_id": 123,
+                    "first_publish_year": 1937,
+                    "subject": ["Fantasy"],
+                }
+            ]
+        }
+        mock_get.return_value = response
+
+        result = search_books("", page=1, page_size=12, subject="science_fiction")
+
+        self.assertEqual(
+            mock_get.call_args.args[0],
+            "https://openlibrary.org/subjects/science_fiction.json",
+        )
+        self.assertEqual(mock_get.call_args.kwargs["params"], {"limit": 12, "offset": 0})
+        self.assertEqual(result["results"][0]["title"], "The Hobbit")
+        self.assertEqual(result["results"][0]["author"], "J. R. R. Tolkien")
+
 
 class GoogleBooksMetadataTests(TestCase):
     @patch("Azaniah.books.services.google_books.requests.get")

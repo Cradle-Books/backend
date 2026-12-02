@@ -1,5 +1,6 @@
 import requests
 import logging
+from urllib.parse import quote
 from django.db.models import Q
 from ..models import Book
 from django.conf import settings
@@ -7,51 +8,98 @@ from django.conf import settings
 logger = logging.getLogger(__name__)
 
 
-def search_books(query, page, page_size):
+def search_books(query, page, page_size, subject=None):
     start = (page - 1) * page_size
     end = page * page_size
 
-    db_books = Book.objects.filter(Q(title__icontains=query) | Q(author__icontains=query)).order_by("id")
-    db_results = list(db_books[start:end])
-    results = [
-        {
-            "id": book.id,
-            "title": book.title,
-            "author": book.author,
-            "cover": book.cover,
-            "release_date": book.release_date,
-            "genre": book.genre,
-            "work_id": book.external_id,
-            "description": book.description,
-            "average_rating": book.average_rating,
-        }
-        for book in db_results
-    ]
+    if subject:
+        db_results = []
+        results = []
+    else:
+        db_books = Book.objects.filter(Q(title__icontains=query) | Q(author__icontains=query)).order_by("id")
+        db_results = list(db_books[start:end])
+        results = [
+            {
+                "id": book.id,
+                "title": book.title,
+                "author": book.author,
+                "cover": book.cover,
+                "release_date": book.release_date,
+                "genre": book.genre,
+                "work_id": book.external_id,
+                "description": book.description,
+                "average_rating": book.average_rating,
+            }
+            for book in db_results
+        ]
 
-    if len(db_results) == page_size:
+    if not subject and len(db_results) == page_size:
         return {"source": "db", "results": results}
     needed = page_size - len(results)
-    try:
-        response = requests.get(
-            f"{settings.OPEN_LIBRARY_BASE_URL.rstrip('/')}/search.json",
-            params={
-                "q": query, "page": page, "limit": page_size,
-                "fields": "key,title,author_name,cover_i,first_publish_year,subject,ratings_average,edition_count",
-            },
-            timeout=(3, 10),
-        )
-        response.raise_for_status()
-        data = response.json()
-        if not isinstance(data, dict) or not isinstance(data.get("docs"), list):
-            raise ValueError("Invalid Open Library search response")
-    except (requests.RequestException, ValueError) as error:
-        logger.warning("Open Library search unavailable: %s", error)
+    base_url = f"{settings.OPEN_LIBRARY_BASE_URL.rstrip('/')}/search.json"
+    search_params = {
+        "page": page,
+        "limit": page_size,
+        "fields": "key,title,author_name,cover_i,first_publish_year,subject,ratings_average,edition_count",
+    }
+    docs = []
+    successful_searches = 0
+    if subject:
+        try:
+            response = requests.get(
+                f"{settings.OPEN_LIBRARY_BASE_URL.rstrip('/')}/subjects/{quote(subject.strip().lower().replace(' ', '_'), safe='')}.json",
+                params={"limit": page_size, "offset": start},
+                timeout=(3, 10),
+            )
+            response.raise_for_status()
+            data = response.json()
+            if not isinstance(data, dict) or not isinstance(data.get("works"), list):
+                raise ValueError("Invalid Open Library subject response")
+            for work in data["works"]:
+                authors = work.get("authors") or []
+                docs.append(
+                    {
+                        "key": work.get("key"),
+                        "title": work.get("title"),
+                        "author_name": work.get("author_name") or [
+                            author.get("name")
+                            for author in authors
+                            if isinstance(author, dict) and author.get("name")
+                        ],
+                        "cover_i": work.get("cover_id") or work.get("cover_i"),
+                        "first_publish_year": work.get("first_publish_year"),
+                        "subject": work.get("subject") or [],
+                        "ratings_average": work.get("ratings_average"),
+                        "edition_count": work.get("edition_count", 0),
+                    }
+                )
+            successful_searches += 1
+        except (requests.RequestException, ValueError) as error:
+            logger.warning("Open Library subject search unavailable: %s", error)
+    else:
+        for field in ("title", "author"):
+            try:
+                response = requests.get(
+                    base_url,
+                    params={**search_params, field: query},
+                    timeout=(3, 10),
+                )
+                response.raise_for_status()
+                data = response.json()
+                if not isinstance(data, dict) or not isinstance(data.get("docs"), list):
+                    raise ValueError("Invalid Open Library search response")
+                docs.extend(data["docs"])
+                successful_searches += 1
+            except (requests.RequestException, ValueError) as error:
+                logger.warning("Open Library %s search unavailable: %s", field, error)
+
+    if not successful_searches:
         if results:
             return {"source": "db", "results": results}
         return {"error": "Book search is temporarily unavailable. Please try again."}
 
     docs = sorted(
-        data.get("docs", []),
+        docs,
         key=lambda item: item.get("edition_count", 0),
         reverse=True,
     )

@@ -38,19 +38,20 @@ class SearchBookView(APIView):
     authentication_classes = []
 
     def get(self, request):
-        query = request.GET.get('q')
+        query = request.GET.get('q', '').strip()
+        subject = request.GET.get('subject', '').strip()
         page = int(request.GET.get('page'))
         page_size = int(request.GET.get("page_size", 12))
 
 
         #check if the query(or what is to be searched for) is provided
-        if not query:
+        if not query and not subject:
             return Response({
-                "message": "The Title of the book is required"
+                "message": "A search query or subject is required"
             }, status = status.HTTP_400_BAD_REQUEST)
         
         # Call service function (returns dict, never Response)
-        result = search_books(query, page, page_size)
+        result = search_books(query, page, page_size, subject=subject or None)
 
         # Check if there was an error
         if "error" in result:
